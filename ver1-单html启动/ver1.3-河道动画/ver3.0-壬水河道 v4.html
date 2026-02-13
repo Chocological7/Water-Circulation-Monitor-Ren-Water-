@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>壬水河道 v4：番茄钟25/5 + 动画反馈</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 22px; line-height: 1.5; }
+    h1 { margin: 0 0 8px; }
+    .small { color:#666; font-size: 13px; }
+    .row { display:flex; gap:16px; flex-wrap:wrap; }
+    .card { border:1px solid #ddd; border-radius:14px; padding:14px; flex:1; min-width:320px; background:#fff; }
+    .title { font-weight:700; margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; border:1px solid #ddd; font-size:12px; color:#444; }
+    .muted { color:#777; }
+    .hr { height:1px; background:#eee; margin:12px 0; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+    .inline { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    button { padding:10px 12px; border-radius:12px; border:1px solid #ccc; background:#fff; cursor:pointer; }
+    button:hover { background:#fafafa; }
+    button.primary { border-color:#111; }
+    button.danger { border-color:#c92a2a; }
+    .warn { padding:10px 12px; border-radius:12px; background:#fff3cd; border:1px solid #ffe69c; }
+    .ok { padding:10px 12px; border-radius:12px; background:#e7f5ff; border:1px solid #a5d8ff; }
+
+    /* 进度条：加动画 */
+    .bar { height: 12px; background:#f2f2f2; border-radius:999px; overflow:hidden; margin-top:6px; }
+    .fill { height:100%; width:0%; background:#222; transition: width 420ms ease; }
+
+    .twoCol { display:grid; grid-template-columns: 1.1fr 0.9fr; gap:16px; }
+    @media (max-width: 980px){ .twoCol { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } }
+
+    /* 动画河道 */
+    canvas#riverCanvas { width:100%; height:220px; border:1px solid #eee; border-radius:14px; background:#fff; }
+
+    .timerBox { border:1px solid #eee; border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:10px; }
+    .timerBig { font-size:34px; font-weight:900; letter-spacing:1px; }
+    .badge { display:inline-flex; padding:2px 8px; border-radius:999px; border:1px solid #ddd; font-size:12px; color:#555; }
+
+    .planCard { border:1px solid #eee; border-radius:14px; padding:12px; }
+    .planTitle { font-weight:800; }
+    .list { display:flex; flex-direction:column; gap:10px; }
+    .task { border:1px solid #eee; border-radius:14px; padding:12px; }
+    .taskHead { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+    .taskName { font-weight:700; }
+    .taskMeta { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+    .subcards { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
+    .subcard { border:1px dashed #ddd; border-radius:12px; padding:10px; display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+    .subLeft { display:flex; flex-direction:column; gap:4px; }
+    .subTitle { font-weight:600; }
+    .subSmall { font-size:12px; color:#666; }
+    input, select, textarea {
+      border:1px solid #ddd; border-radius:12px; padding:10px 10px;
+      font-size:14px; outline:none;
+    }
+    textarea { min-height: 64px; resize: vertical; }
+    .field { display:flex; flex-direction:column; gap:6px; }
+  </style>
+</head>
+<body>
+  <h1>壬水河道 v4</h1>
+  <div class="small">
+    ✅ 番茄钟：工作25分钟 / 休息5分钟（循环） · ✅ 河道动画：水位/热浪/淤积随指标变化<br/>
+    水=清醒与恢复；火=冲动与刺激；土=拖延堆积与内耗；河道=流程系统
+  </div>
+
+  <div class="twoCol" style="margin-top:12px;">
+    <!-- 左：状态+动画 -->
+    <div class="card">
+      <div class="title">
+        <span>当前状态 + 河道动画</span>
+        <span class="pill" id="todayTag"></span>
+      </div>
+
+      <canvas id="riverCanvas" width="900" height="240"></canvas>
+
+      <div style="margin-top:10px;">Water（水量）: <b id="waterV"></b></div>
+      <div class="bar"><div id="waterB" class="fill"></div></div>
+
+      <div style="margin-top:10px;">Flow（流速）: <b id="flowV"></b></div>
+      <div class="bar"><div id="flowB" class="fill"></div></div>
+
+      <div style="margin-top:10px;">Silt（土/淤积）: <b id="siltV"></b></div>
+      <div class="bar"><div id="siltB" class="fill"></div></div>
+
+      <div style="margin-top:10px;">Heat（火/热度）: <b id="heatV"></b></div>
+      <div class="bar"><div id="heatB" class="fill"></div></div>
+
+      <div style="margin-top:10px;">Channel（河道容量）: <b id="chanV"></b></div>
+      <div class="bar"><div id="chanB" class="fill"></div></div>
+
+      <div style="margin-top:14px;" id="msg" class="ok">先完成一张卡，让水先流起来。</div>
+
+      <div class="hr"></div>
+      <div class="inline">
+        <button onclick="startNewDay()">新的一天（结算+衰减）</button>
+        <button onclick="seedExamples()">一键添加示例任务</button>
+        <button class="danger" onclick="resetAll()">重置全部</button>
+      </div>
+    </div>
+
+    <!-- 右：每日计划+番茄钟 -->
+    <div class="card">
+      <div class="title"><span>每日计划</span><span class="pill">自动推荐3张卡</span></div>
+      <div class="small muted" id="planHint"></div>
+      <div id="todayPlan" class="list" style="margin-top:10px;"></div>
+
+      <div class="hr"></div>
+
+      <div class="title">
+        <span>番茄钟 25/5</span>
+        <span class="pill" id="timerTag">空闲</span>
+      </div>
+
+      <div class="timerBox">
+        <div class="small muted">当前卡片</div>
+        <div id="timerTask" class="planTitle">未选择</div>
+        <div id="timerCard" class="small muted">从“每日计划”点“开始”绑定卡片</div>
+
+        <div class="inline">
+          <span class="badge" id="phaseBadge">WORK 25:00</span>
+          <span class="badge">循环：<span id="cycleCount">0</span></span>
+        </div>
+
+        <div class="timerBig" id="timerClock">25:00</div>
+
+        <div class="inline">
+          <button class="primary" id="btnStart" onclick="timerStart()" disabled>开始</button>
+          <button id="btnPause" onclick="timerPause()" disabled>暂停</button>
+          <button id="btnReset" onclick="timerReset()" disabled>重置</button>
+          <button id="btnSkipPhase" onclick="skipPhase()" disabled>跳到下一段</button>
+        </div>
+
+        <div class="inline">
+          <button class="primary" id="btnDone" onclick="timerDone()" disabled>完成这张卡</button>
+          <button id="btnSkip" onclick="timerSkip()" disabled>跳过这张卡</button>
+        </div>
+
+        <div class="small muted">
+          规则：工作25分钟→休息5分钟→回到工作。完成/跳过卡会立刻改变“河道动画”。<br/>
+          休息段建议：起身走动/喝温水/离开屏幕（降火增水）。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 任务系统（保留简版：够用） -->
+  <div class="card" style="margin-top:16px;">
+    <div class="title"><span>任务（自动拆卡）</span><span class="pill">论文+生活节律</span></div>
+
+    <div class="grid">
+      <div class="field">
+        <label class="small muted">任务名称</label>
+        <input id="taskName" placeholder="例：AHE参数敏感性实验；或：23:30关机" />
+      </div>
+      <div class="field">
+        <label class="small muted">类别</label>
+        <select id="taskCat">
+          <option value="paper">论文/科研</option>
+          <option value="job">求职/职业材料</option>
+          <option value="rhythm">生活节律</option>
+          <option value="health">健康/运动</option>
+          <option value="relationship">关系/社交</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="small muted">难度</label>
+        <select id="taskDiff">
+          <option value="easy">简单（2–4张卡）</option>
+          <option value="mid" selected>中等（4–8张卡）</option>
+          <option value="hard">困难（8–12张卡）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label class="small muted">目标（可选）</label>
+        <input id="taskGoal" placeholder="例：本周投会；或：连续7天15点后零咖啡因" />
+      </div>
+      <div class="field" style="grid-column:1/-1;">
+        <label class="small muted">描述（可选）</label>
+        <textarea id="taskDesc" placeholder="每张卡≤20分钟；先写后改；不要查文献拖延…"></textarea>
+      </div>
+    </div>
+
+    <div class="inline" style="margin-top:10px;">
+      <button class="primary" onclick="addTask()">新增任务并自动拆卡</button>
+    </div>
+
+    <div class="hr"></div>
+
+    <div class="row">
+      <div class="card" style="margin:0;">
+        <div class="title"><span>论文/职业</span><span class="pill" id="paperCount"></span></div>
+        <div id="paperList" class="list"></div>
+      </div>
+      <div class="card" style="margin:0;">
+        <div class="title"><span>生活节律/健康/关系</span><span class="pill" id="lifeCount"></span></div>
+        <div id="lifeList" class="list"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ------------------------------
+  数据
+--------------------------------*/
+const KEY = "ren_water_river_v4";
+const WORK_SEC = 25*60;
+const BREAK_SEC = 5*60;
+
+function todayKey(d=new Date()){
+  const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0');
+  return `${y}-${m}-${day}`;
+}
+function clamp(x){ return Math.max(0, Math.min(100, x)); }
+function uid(prefix="id"){ return prefix+"_"+Math.random().toString(16).slice(2)+"_"+Date.now().toString(16); }
+
+function defaultDB(){
+  return {
+    state: { water:55, flow:45, silt:35, heat:40, channel:50 },
+    days: {},
+    tasks: [],
+    meta: { currentDay: todayKey(), streak:0 },
+    timer: {
+      active:false, paused:true,
+      phase:"work", // work | break
+      remainingSec: WORK_SEC,
+      cycles:0,
+      taskId:null, cardId:null
+    }
+  };
+}
+
+let db = load();
+ensureDay(db.meta.currentDay);
+
+function load(){
+  const raw = localStorage.getItem(KEY);
+  if(!raw) return defaultDB();
+  try{
+    const x = JSON.parse(raw);
+    if(!x.state) x.state = defaultDB().state;
+    if(!x.days) x.days = {};
+    if(!x.tasks) x.tasks = [];
+    if(!x.meta) x.meta = defaultDB().meta;
+    if(!x.timer) x.timer = defaultDB().timer;
+    // 跨天处理：简单起见不补跳天，只对齐当天
+    if(x.meta.currentDay !== todayKey()){
+      x.meta.currentDay = todayKey();
+      // 跨天清空计时器绑定避免混乱
+      x.timer = defaultDB().timer;
+    }
+    return x;
+  }catch(e){ return defaultDB(); }
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
+
+function ensureDay(d){
+  if(!db.days[d]){
+    db.days[d] = { date:d, events:[], didWork:false, brokeFlow:false, siltUp:false,
+      water:db.state.water, heat:db.state.heat, silt:db.state.silt, flow:db.state.flow, channel:db.state.channel
+    };
+  }
+}
+
+function recalcFlow(){
+  const st=db.state;
+  const f = 0.35*st.channel + 0.35*st.water - 0.25*st.silt - 0.20*st.heat + 30;
+  st.flow = clamp(f);
+}
+
+function applyDelta(delta){
+  const st=db.state;
+  const day=db.days[db.meta.currentDay];
+  const beforeSilt = st.silt;
+
+  for(const k in delta) st[k]=clamp(st[k]+delta[k]);
+  recalcFlow();
+
+  day.water=st.water; day.heat=st.heat; day.silt=st.silt; day.flow=st.flow; day.channel=st.channel;
+
+  if(st.silt>beforeSilt) day.siltUp=true;
+  if(!day.brokeFlow && st.flow<25 && day.siltUp) day.brokeFlow=true;
+
+  save();
+  renderAll();
+}
+
+function setBar(id, v){ document.getElementById(id).style.width = v + "%"; }
+function fmt(sec){
+  sec=Math.max(0, Math.floor(sec));
+  const m=String(Math.floor(sec/60)).padStart(2,'0');
+  const s=String(sec%60).padStart(2,'0');
+  return `${m}:${s}`;
+}
+
+/* ------------------------------
+  行为按钮（简化版）
+--------------------------------*/
+const ACTIONS = {
+  minOutput:     { name:"最小产出", delta:{ water:+10, silt:-3, heat:-1, channel:+0 }, didWork:true },
+  deepWork:      { name:"深度工作", delta:{ water:+15, silt:-4, heat:-2, channel:+1 }, didWork:true },
+  walk:          { name:"走路/运动", delta:{ water:+8,  silt:-1, heat:-4, channel:+0 }, didWork:false },
+  sleep:         { name:"按时睡觉", delta:{ water:+12, silt:-2, heat:-3, channel:+1 }, didWork:false },
+  shortVideo:    { name:"短视频/游戏", delta:{ water:-6,  silt:+1, heat:+8, channel:+0 }, didWork:false },
+  caffeine:      { name:"下午浓茶/咖啡", delta:{ water:-4,  silt:+0, heat:+6, channel:+0 }, didWork:false },
+  panicOverwork: { name:"临近DDL爆肝", delta:{ water:-10, silt:+6, heat:+10, channel:-1 }, didWork:true },
+  avoid:         { name:"逃避关键任务", delta:{ water:-2,  silt:+6, heat:+2, channel:-1 }, didWork:false },
+  rumination:    { name:"自责复盘不动", delta:{ water:-3,  silt:+4, heat:+2, channel:+0 }, didWork:false },
+  rescue15:      { name:"15-5×2轮 清淤", delta:{ water:+6,  silt:-6, heat:-4, channel:+0 }, didWork:true },
+  noCaffeine:    { name:"15点后零咖啡因", delta:{ water:+2,  silt:+0, heat:-3, channel:+0 }, didWork:false },
+};
+function logAction(key){
+  const a=ACTIONS[key]; if(!a) return;
+  const day=db.days[db.meta.currentDay];
+  day.events.push({ t:new Date().toISOString(), label:a.name });
+  if(a.didWork) day.didWork=true;
+  applyDelta(a.delta);
+}
+
+/* ------------------------------
+  任务：拆卡、完成、跳过
+--------------------------------*/
+function splitCount(diff){ return diff==="easy"?4: diff==="hard"?10:6; }
+function cardTemplate(cat){
+  if(cat==="paper") return [
+    "写5句话：这一段要说什么（不查文献）",
+    "Method小节列5条bullet",
+    "画一张图的框架（框+变量）",
+    "跑1次baseline（先跑不调参）",
+    "把结果填进表格（先空表）",
+    "写Discussion：贡献/局限各3点",
+  ];
+  if(cat==="job") return [
+    "简历：一个项目写成STAR 3句",
+    "研究陈述：写150字愿景段",
+    "列5个面试问答要点",
+    "收藏3个JD提关键词",
+  ];
+  if(cat==="rhythm") return [
+    "15:00后零咖啡因（今天只做到这一条）",
+    "23:30关机（手机放远）",
+    "整理桌面10分钟",
+  ];
+  if(cat==="health") return [
+    "走路12–20分钟（出点汗）",
+    "拉伸10分钟（颈肩/髋）",
+    "2分钟慢呼气（4吸6呼）",
+  ];
+  if(cat==="relationship") return [
+    "发1–2句轻分享（不逼回应）",
+    "轻邀约：咖啡/走路20–40分钟",
+    "复盘：她的正向信号写3点",
+  ];
+  return ["完成一个10–20分钟小步"];
+}
+function addTask(){
+  const name=taskName.value.trim(); if(!name){alert("先写任务名称");return;}
+  const cat=taskCat.value, diff=taskDiff.value, goal=taskGoal.value.trim(), desc=taskDesc.value.trim();
+  const base=cardTemplate(cat), n=splitCount(diff);
+  const cards=[];
+  for(let i=0;i<n;i++){
+    cards.push({ id:uid("c"), title:base[i%base.length], mins: (i%2?15:10), status:"todo" });
+  }
+  db.tasks.unshift({ id:uid("t"), name, cat, diff, goal, desc, archived:false, cards });
+  taskName.value=""; taskGoal.value=""; taskDesc.value="";
+  save();
+  renderAll();
+}
+function bucket(cat){ return (cat==="paper"||cat==="job")?"paper":"life"; }
+function catLabel(cat){
+  return {paper:"论文/科研",job:"求职/职业",rhythm:"生活节律",health:"健康/运动",relationship:"关系/社交"}[cat]||cat;
+}
+function getTaskCard(taskId, cardId){
+  const t=db.tasks.find(x=>x.id===taskId); if(!t) return null;
+  const c=t.cards.find(x=>x.id===cardId); if(!c) return null;
+  return {t,c};
+}
+function completeCard(taskId, cardId){
+  const tc=getTaskCard(taskId, cardId); if(!tc||tc.c.status==="done") return;
+  tc.c.status="done";
+  const day=db.days[db.meta.currentDay];
+  day.events.push({ t:new Date().toISOString(), label:`完成卡：${tc.t.name} / ${tc.c.title}` });
+  day.didWork=true;
+
+  // 完成卡：工作类更“加水清淤”，生活类更“降火”
+  if(tc.t.cat==="paper"||tc.t.cat==="job") applyDelta({ water:+10, silt:-4, heat:-1, channel:+1 });
+  else applyDelta({ water:+8, silt:-2, heat:-3, channel:+1 });
+
+  // 完成后：番茄钟继续运行不必停，但把“完成按钮”自然可用
+  save(); renderAll();
+}
+function skipCard(taskId, cardId){
+  const tc=getTaskCard(taskId, cardId); if(!tc||tc.c.status==="done") return;
+  tc.c.status="skipped";
+  const day=db.days[db.meta.currentDay];
+  day.events.push({ t:new Date().toISOString(), label:`跳过卡：${tc.t.name} / ${tc.c.title}` });
+  applyDelta({ water:-2, silt:+5, heat:+1, channel:-1 });
+  save(); renderAll();
+}
+function archiveTask(taskId){
+  const t=db.tasks.find(x=>x.id===taskId); if(!t) return;
+  t.archived=true; save(); renderAll();
+}
+
+/* ------------------------------
+  每日计划：推荐3张
+--------------------------------*/
+function pickPlan(){
+  const st=db.state;
+  const candidates=[];
+  db.tasks.filter(t=>!t.archived).forEach(t=>{
+    t.cards.forEach(c=>{ if(c.status!=="done") candidates.push({t,c}); });
+  });
+  if(!candidates.length) return [];
+
+  function score(it){
+    const {t,c}=it;
+    const isWork=(t.cat==="paper"||t.cat==="job");
+    const isLife=!isWork;
+    let s=0;
+    s += (c.status==="todo")?20:8;
+    s += (c.mins===10)?12:(c.mins===15)?10:6;
+
+    if(st.silt>65) s += isLife?20:8;
+    if(st.heat>60) s += isLife?18:6;
+    if(st.water<45) s += isWork?18:8;
+    if(st.flow<30) s += (c.mins<=15)?10:2;
+    if(st.channel<45) s += (t.cat==="rhythm")?16:0;
+    return s;
+  }
+  candidates.sort((a,b)=>score(b)-score(a));
+
+  const plan=[];
+  const usedTask=new Set();
+  plan.push(candidates[0]); usedTask.add(candidates[0].t.id);
+  for(let i=1;i<candidates.length && plan.length<3;i++){
+    const it=candidates[i];
+    if(usedTask.has(it.t.id) && candidates.length>6) continue;
+    plan.push(it); usedTask.add(it.t.id);
+  }
+  return plan.slice(0,3);
+}
+
+function renderPlan(){
+  const box=todayPlan; box.innerHTML="";
+  const st=db.state;
+  planHint.textContent =
+    st.silt>70 ? "土很厚：先做一张“节律/清淤卡”，再做工作卡。"
+    : (st.heat>65 && st.water<45) ? "火旺水低：先休息段走动/停咖啡因，再做最小产出。"
+    : st.water<40 ? "水偏低：先做最小产出卡（10–15分钟），让水回流。"
+    : "建议：先完成第1张卡（最小启动）。";
+
+  const plan=pickPlan();
+  if(!plan.length){
+    const p=document.createElement("div");
+    p.className="small muted";
+    p.textContent="你还没有可执行的小卡片。先新增任务并自动拆卡，或点示例任务。";
+    box.appendChild(p); return;
+  }
+  plan.forEach((it,idx)=>{
+    const div=document.createElement("div");
+    div.className="planCard";
+    div.innerHTML = `
+      <div class="inline" style="justify-content:space-between;">
+        <div>
+          <div class="planTitle">#${idx+1} ${escapeHtml(it.t.name)}</div>
+          <div class="small muted">${escapeHtml(it.c.title)} · ${it.c.mins}分钟 · <span class="badge">${catLabel(it.t.cat)}</span></div>
+        </div>
+        <div class="inline">
+          <button class="primary" onclick="selectForTimer('${it.t.id}','${it.c.id}')">开始番茄</button>
+          <button onclick="completeCard('${it.t.id}','${it.c.id}')">直接完成</button>
+          <button onclick="skipCard('${it.t.id}','${it.c.id}')">跳过</button>
+        </div>
+      </div>
+    `;
+    box.appendChild(div);
+  });
+}
+
+/* ------------------------------
+  番茄钟 25/5
+--------------------------------*/
+let tickHandle=null;
+
+function selectForTimer(taskId, cardId){
+  const tc=getTaskCard(taskId, cardId);
+  if(!tc){ alert("找不到这张卡"); return; }
+  if(tc.c.status==="done"){ alert("这张卡已完成"); return; }
+
+  db.timer.active=true;
+  db.timer.paused=true;
+  db.timer.phase="work";
+  db.timer.remainingSec=WORK_SEC;
+  db.timer.taskId=taskId;
+  db.timer.cardId=cardId;
+  db.timer.cycles=0;
+  save();
+  renderAll();
+}
+
+function timerStart(){
+  if(!db.timer.active) return;
+  db.timer.paused=false;
+  save(); renderTimer();
+  if(!tickHandle) tickHandle=setInterval(timerTick, 1000);
+}
+function timerPause(){
+  if(!db.timer.active) return;
+  db.timer.paused=true;
+  save(); renderTimer();
+}
+function timerReset(){
+  if(!db.timer.active) return;
+  db.timer.phase="work";
+  db.timer.remainingSec=WORK_SEC;
+  db.timer.paused=true;
+  db.timer.cycles=0;
+  save(); renderTimer();
+}
+function skipPhase(){
+  if(!db.timer.active) return;
+  transitionPhase(true);
+}
+
+function timerTick(){
+  if(!db.timer.active || db.timer.paused) return;
+  db.timer.remainingSec -= 1;
+  if(db.timer.remainingSec<=0){
+    db.timer.remainingSec=0;
+    db.timer.paused=true;
+    save();
+    renderTimer();
+    // 到点自动切换段（工作->休息 或 休息->工作）
+    transitionPhase(false);
+    return;
+  }
+  renderTimerClockOnly();
+  save();
+}
+
+function transitionPhase(manual){
+  // 结束工作段：奖励微量“水”，结束休息段：降火+增水
+  if(db.timer.phase==="work"){
+    // 工作完成一段：小奖励，让你更愿意坚持
+    applyDelta({ water:+2, silt:-1, heat:-1, channel:+0 });
+    db.timer.phase="break";
+    db.timer.remainingSec=BREAK_SEC;
+    db.timer.cycles += 1;
+    db.timer.paused=true;
+    save();
+    renderTimer();
+    alert(manual ? "已跳到休息5分钟（建议站起来走动）" : "25分钟到：休息5分钟（站起来走动/温水）");
+  }else{
+    // 休息结束：更明显的“降火增水”
+    applyDelta({ water:+3, silt:+0, heat:-3, channel:+0 });
+    db.timer.phase="work";
+    db.timer.remainingSec=WORK_SEC;
+    db.timer.paused=true;
+    save();
+    renderTimer();
+    alert(manual ? "已跳回工作25分钟（选一个最小动作启动）" : "休息结束：回到工作25分钟");
+  }
+}
+
+function timerDone(){
+  const {taskId, cardId}=db.timer;
+  if(taskId && cardId) completeCard(taskId, cardId);
+}
+function timerSkip(){
+  const {taskId, cardId}=db.timer;
+  if(taskId && cardId) skipCard(taskId, cardId);
+}
+
+function renderTimerClockOnly(){
+  timerClock.textContent = fmt(db.timer.remainingSec);
+}
+
+function renderTimer(){
+  const t=db.timer;
+  if(!t.active){
+    timerTag.textContent="空闲";
+    phaseBadge.textContent=`WORK ${fmt(WORK_SEC)}`;
+    cycleCount.textContent="0";
+    timerClock.textContent=fmt(WORK_SEC);
+    timerTask.textContent="未选择";
+    timerCard.textContent="从“每日计划”点“开始番茄”绑定卡片";
+    btnStart.disabled=true; btnPause.disabled=true; btnReset.disabled=true; btnSkipPhase.disabled=true;
+    btnDone.disabled=true; btnSkip.disabled=true;
+    return;
+  }
+
+  const tc=getTaskCard(t.taskId, t.cardId);
+  if(tc){
+    timerTask.textContent=tc.t.name;
+    timerCard.textContent=`${tc.c.title} · ${tc.c.mins}分钟（用25分钟番茄拉通执行）`;
+  }else{
+    timerTask.textContent="（卡片已不存在）";
+    timerCard.textContent="";
+  }
+
+  timerTag.textContent = t.paused ? "已暂停" : "进行中";
+  phaseBadge.textContent = (t.phase==="work" ? `WORK ${fmt(t.remainingSec)}` : `BREAK ${fmt(t.remainingSec)}`);
+  cycleCount.textContent = String(t.cycles);
+  timerClock.textContent = fmt(t.remainingSec);
+
+  btnStart.disabled = !t.paused;
+  btnPause.disabled = t.paused;
+  btnReset.disabled = false;
+  btnSkipPhase.disabled = false;
+  btnDone.disabled = false;
+  btnSkip.disabled = false;
+}
+
+/* ------------------------------
+  动画：河道 Canvas（Water/Heat/Silt/Flow联动）
+--------------------------------*/
+const canvas = document.getElementById("riverCanvas");
+const ctx = canvas.getContext("2d");
+let animT = 0;
+
+function resizeCanvas(){
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth;
+  const cssH = canvas.clientHeight;
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+window.addEventListener("resize", resizeCanvas);
+
+function drawRiver(){
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  ctx.clearRect(0,0,w,h);
+
+  const st=db.state;
+  const water = st.water/100;
+  const heat  = st.heat/100;
+  const silt  = st.silt/100;
+  const flow  = st.flow/100;
+
+  // 背景
+  ctx.fillStyle="#ffffff";
+  ctx.fillRect(0,0,w,h);
+
+  // 河床轮廓（简单曲线）
+  const margin = 18;
+  const left = margin, right = w - margin;
+  const top = 22, bottom = h - 18;
+
+  // 热浪抖动强度
+  const shimmer = 2 + heat*10;
+  const jitter = heat*2;
+
+  // 河床高度：土越多越高（淤积抬底）
+  const bedRaise = 25*silt;
+  const bedY = bottom - bedRaise;
+
+  // 画河床
+  ctx.beginPath();
+  ctx.moveTo(left, bedY);
+  for(let x=left; x<=right; x+=12){
+    const t = (x-left)/(right-left);
+    const y = bedY + Math.sin((t*3+animT*0.8))* (4 + silt*10) + (Math.sin(animT*1.8+t*10)*jitter);
+    ctx.lineTo(x,y);
+  }
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(left, bottom);
+  ctx.closePath();
+  ctx.fillStyle = "#f5f5f5";
+  ctx.fill();
+
+  // 水位：water越高，水面越高；heat高会“蒸发”降低一点视觉水位
+  const evap = heat*0.12; // 0~0.12
+  const waterLevel = bedY - (bottom-top) * clamp(water - evap) * 0.75;
+
+  // 水体
+  ctx.beginPath();
+  ctx.moveTo(left, waterLevel);
+  for(let x=left; x<=right; x+=10){
+    const t = (x-left)/(right-left);
+    const wave = Math.sin(animT*2.2 + t*10) * (3 + flow*8) + Math.sin(animT*1.3 + t*4) * (2 + heat*4);
+    ctx.lineTo(x, waterLevel + wave);
+  }
+  ctx.lineTo(right, bedY);
+  ctx.lineTo(left, bedY);
+  ctx.closePath();
+  ctx.fillStyle = "#222"; // 统一黑白风
+  ctx.globalAlpha = 0.12 + water*0.25; // 水越多越“显”
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // 水流线：flow越高线越多越快；土高则更“浑”
+  const lines = Math.floor(6 + flow*14);
+  for(let i=0;i<lines;i++){
+    const y = waterLevel + 10 + i*( (bedY-waterLevel-18)/Math.max(1,lines) );
+    const speed = 20 + flow*90;
+    const offset = (animT*speed + i*40) % (right-left);
+    ctx.beginPath();
+    ctx.moveTo(left + offset, y);
+    ctx.lineTo(left + offset + 80, y);
+    ctx.strokeStyle = "#111";
+    ctx.globalAlpha = 0.04 + flow*0.08 - silt*0.03;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // 热浪提示：heat高出现上方抖动线
+  if(heat > 0.35){
+    ctx.beginPath();
+    const y0 = top + 12;
+    for(let x=left; x<=right; x+=12){
+      const t = (x-left)/(right-left);
+      const y = y0 + Math.sin(animT*3.2 + t*12) * shimmer;
+      ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle="#111";
+    ctx.globalAlpha = 0.06 + heat*0.10;
+    ctx.lineWidth=2;
+    ctx.stroke();
+    ctx.globalAlpha=1;
+  }
+
+  // 文本标签
+  ctx.fillStyle="#111";
+  ctx.font="12px system-ui";
+  ctx.globalAlpha=0.9;
+  ctx.fillText("水位↑(Water) / 流速→(Flow) / 淤积↑(Silt) / 热浪↑(Heat)", left, 16);
+  ctx.globalAlpha=1;
+}
+
+function animLoop(){
+  animT += 0.016;
+  drawRiver();
+  requestAnimationFrame(animLoop);
+}
+
+/* ------------------------------
+  渲染
+--------------------------------*/
+function renderState(){
+  const st=db.state;
+  todayTag.textContent = `今日：${db.meta.currentDay}`;
+  waterV.textContent=Math.round(st.water);
+  flowV.textContent=Math.round(st.flow);
+  siltV.textContent=Math.round(st.silt);
+  heatV.textContent=Math.round(st.heat);
+  chanV.textContent=Math.round(st.channel);
+
+  setBar("waterB", st.water);
+  setBar("flowB", st.flow);
+  setBar("siltB", st.silt);
+  setBar("heatB", st.heat);
+  setBar("chanB", st.channel);
+
+  const day=db.days[db.meta.currentDay];
+  if(st.heat>60 && st.water<40){
+    msg.className="warn";
+    msg.textContent="蒸发警报：火太旺水太少。优先休息段走动/停咖啡因/早点睡。";
+  }else if(st.silt>70){
+    msg.className="warn";
+    msg.textContent="淤堵警报：土太厚。只做一张最小卡（10–15分钟），让水先流。";
+  }else if(st.flow<25 && day?.siltUp){
+    msg.className="warn";
+    msg.textContent="断流风险：你在忙但不推进。立刻做一张最小卡（写5句/补一图/跑一次baseline）。";
+  }else{
+    msg.className="ok";
+    msg.textContent="状态可控：保持“最小产出不断链”，水会越积越稳。";
+  }
+}
+
+function renderTasks(){
+  paperList.innerHTML=""; lifeList.innerHTML="";
+  const tasks=db.tasks.filter(t=>!t.archived);
+  const paper=tasks.filter(t=>bucket(t.cat)==="paper");
+  const life=tasks.filter(t=>bucket(t.cat)==="life");
+  paperCount.textContent=`${paper.length}个任务`;
+  lifeCount.textContent=`${life.length}个任务`;
+
+  function node(t){
+    const div=document.createElement("div");
+    div.className="task";
+    const done=t.cards.filter(c=>c.status==="done").length;
+    const todo=t.cards.filter(c=>c.status!=="done").length;
+    div.innerHTML=`
+      <div class="taskHead">
+        <div>
+          <div class="taskName">${escapeHtml(t.name)}</div>
+          <div class="taskMeta">
+            <span class="pill">${catLabel(t.cat)}</span>
+            <span class="pill">待做:${todo}</span>
+            <span class="pill">完成:${done}</span>
+          </div>
+          ${t.goal?`<div class="small muted" style="margin-top:6px;">目标：${escapeHtml(t.goal)}</div>`:""}
+        </div>
+        <div class="inline"><button onclick="archiveTask('${t.id}')">归档</button></div>
+      </div>
+      <div class="subcards" id="cards_${t.id}"></div>
+    `;
+    const wrap=div.querySelector(`#cards_${t.id}`);
+    t.cards.filter(c=>c.status!=="done").slice(0,6).forEach(c=>{
+      const sc=document.createElement("div");
+      sc.className="subcard";
+      sc.innerHTML=`
+        <div class="subLeft">
+          <div class="subTitle">${escapeHtml(c.title)}</div>
+          <div class="subSmall">${c.mins}分钟 · 状态：${c.status==="todo"?"待做":"已跳过"}</div>
+        </div>
+        <div class="inline">
+          <button class="primary" onclick="selectForTimer('${t.id}','${c.id}')">开始番茄</button>
+          <button onclick="completeCard('${t.id}','${c.id}')">完成</button>
+          <button onclick="skipCard('${t.id}','${c.id}')">跳过</button>
+        </div>
+      `;
+      wrap.appendChild(sc);
+    });
+    return div;
+  }
+
+  if(!paper.length){
+    const p=document.createElement("div"); p.className="small muted"; p.textContent="还没有论文/求职任务。";
+    paperList.appendChild(p);
+  }else paper.forEach(t=>paperList.appendChild(node(t)));
+
+  if(!life.length){
+    const p=document.createElement("div"); p.className="small muted"; p.textContent="还没有节律/健康/关系任务。";
+    lifeList.appendChild(p);
+  }else life.forEach(t=>lifeList.appendChild(node(t)));
+}
+
+function escapeHtml(s){
+  return (s||"").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[c]));
+}
+
+/* ------------------------------
+  新的一天/示例/重置
+--------------------------------*/
+function startNewDay(){
+  // streak：当天是否做过工作类动作（完成卡/最小产出/深度工作都会设置 didWork）
+  const day=db.days[db.meta.currentDay];
+  db.meta.streak = day.didWork ? (db.meta.streak||0)+1 : 0;
+
+  // 衰减（自然）
+  applyDelta({ water:-6, silt:+2, heat:-8, channel:+0 });
+
+  // 日期推进
+  const d=new Date(db.meta.currentDay+"T00:00:00");
+  d.setDate(d.getDate()+1);
+  db.meta.currentDay=todayKey(d);
+  ensureDay(db.meta.currentDay);
+
+  // 清空计时器绑定避免跨天
+  db.timer = defaultDB().timer;
+
+  save();
+  renderAll();
+}
+
+function seedExamples(){
+  // 防止重复刷屏：如果已有任务就不再强塞
+  if(db.tasks.length>0) { alert("你已经有任务了，先用现有的就行 🙂"); return; }
+
+  db.tasks.unshift({
+    id:uid("t"), name:"主稿：Cross-Chain Notaries 段落可投版本", cat:"paper", diff:"mid",
+    goal:"本周完成Method+Fig1", desc:"每张卡≤20分钟；先写后改；不查文献拖延。", archived:false,
+    cards: Array.from({length:6}).map((_,i)=>({ id:uid("c"), title:cardTemplate("paper")[i%6], mins:(i%2?15:10), status:"todo" }))
+  });
+  db.tasks.unshift({
+    id:uid("t"), name:"生活节律：15点后零咖啡因 + 23:30关机", cat:"rhythm", diff:"easy",
+    goal:"连续7天不断链", desc:"只要做到就算成功。", archived:false,
+    cards: Array.from({length:4}).map((_,i)=>({ id:uid("c"), title:cardTemplate("rhythm")[i%3], mins:10, status:"todo" }))
+  });
+
+  save();
+  renderAll();
+}
+
+function resetAll(){
+  if(!confirm("确定清空全部数据吗？不可恢复")) return;
+  db = defaultDB();
+  ensureDay(db.meta.currentDay);
+  save();
+  renderAll();
+}
+
+/* ------------------------------
+  renderAll
+--------------------------------*/
+function renderAll(){
+  ensureDay(db.meta.currentDay);
+  renderState();
+  renderPlan();
+  renderTimer();
+  renderTasks();
+}
+
+/* 初始化 */
+resizeCanvas();
+requestAnimationFrame(animLoop);
+renderAll();
+
+/* tick */
+if(!tickHandle) tickHandle=setInterval(timerTick, 1000);
+</script>
+</body>
+</html>
